@@ -634,7 +634,7 @@ routeRules: {
 - [ ] 登出後飛行中 refresh 的結果會被丟棄（`sessionEpoch` guard，§3a）
 - [ ] mock refresh 拒絕作廢時刻以前發的、已過期的、發行時間在未來的 refresh token；mock logout 只對有效 token 的帳號記作廢時刻（`revoked-tokens.ts`，§3a）
 - [ ] 憑證變更後作廢既有 token：改密碼、重設密碼、停用帳號的 handler 有呼叫 `revokeRefreshTokens(被改帳號的 accountId)`，改完用舊 refresh token 換發回 401；停用帳號後登入、換發與受保護端點回 401（§3a「憑證變更要作廢既有 token」；spec 沒有這類端點就略過）
-- [ ] 有「改自己密碼」的頁面時：成功後前端呼叫 `forceLogout(useNuxtApp())` 清狀態並導回登入頁，不讓使用者帶著已作廢的憑證繼續操作（§3a「憑證變更要作廢既有 token」；`.flow.md` 或合約另有規定時以它們為準；mock 的 access token 不驗期限，這一項 E2E 測不到，要讀程式碼確認）
+- [ ] 有「改自己密碼」的頁面時：成功後前端呼叫 `forceLogout(useNuxtApp())` 清狀態並導回登入頁，不讓使用者帶著已作廢的憑證繼續操作（§3a「憑證變更要作廢既有 token」；`.flow.md` 或合約另有規定時以它們為準。照預設行為（登出）做時，E2E 驗得到「改密碼成功後回到登入頁、登入狀態已清除」；mock 的 access token 不驗期限，所以「沒登出時舊憑證稍後才失效」這個後果 E2E 驗不到，是不是走 `forceLogout` 這個出口要讀程式碼確認）
 - [ ] 專案有 SSE/WebSocket 時：refresh 成功後長連線以新 token 重建、連線前驗 exp（近）過期先 refresh——見 realtime skill 鐵律 4、5
 
 ---
