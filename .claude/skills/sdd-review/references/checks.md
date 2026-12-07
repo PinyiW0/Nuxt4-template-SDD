@@ -59,8 +59,8 @@ antfu nuxt skill 整體相容 Nuxt 4,唯 data fetching 有兩處過時,易誤導
 
 ## 3. 邏輯安全(僅 diff 動到 server/ 時)
 
-判準 SSOT:`.claude/rules/server-security.md`(8 條,每條對應 wedding-host 實戰漏洞),本節只列查法。
-八類全屬便宜檢查(讀檔+比對),local 模式全跑;pr 模式加深推敲。
+判準 SSOT:`.claude/rules/server-security.md`(9 條,每條對應 wedding-host 實戰漏洞),本節只列查法。
+九類全屬便宜檢查(讀檔+比對),local 模式全跑;pr 模式加深推敲。
 
 | 類別 | 怎麼查(具體步驟) |
 |------|------------------|
@@ -72,6 +72,7 @@ antfu nuxt skill 整體相容 Nuxt 4,唯 data fetching 有兩處過時,易誤導
 | 投影與分級 | 回傳是否白名單挑欄位;password/token/內部備註/審核理由是否外洩;公開端點是否只回已發布資料 |
 | 密鑰 | diff 中的字面 secret、dev 預設值成為 production fallback |
 | 錯誤訊息與存在性 | grep diff 中 `createError`:`message` 與 `statusMessage` 是否均為固定訊息(不夾 stack/DB 原文/內部細節;使用者文案放 `message`,見 `feature-to-api/references/openapi-conventions.md` §4);歸屬檢查失敗是否回 404 而非 403(不讓外人探測資源存在) |
+| 憑證變更作廢 | diff 中寫入密碼欄位(改密碼/重設密碼)或帳號停用欄位(含軟刪除帳號:寫入使用者的 `deletedAt`;一般資源的軟刪除不算)的 handler 是否在寫入後作廢該帳號既有的 refresh token(範本為 `revokeRefreshTokens`;只查停用方向的寫入,重新啟用帳號的 handler 不必作廢);新增或更換停用欄位時,登入、換發、身分反查三處是否都檢查該欄位 |
 
 > 安全 finding 一律列「必修」。敏感資料外洩屬高風險,需明確標示。
 

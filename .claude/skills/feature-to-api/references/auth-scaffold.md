@@ -54,7 +54,7 @@ auth:
 | `app/api/auth.api.ts` | §3a | feature-to-api Phase 1.5 | 登入/refresh/logout/me，全 `handleUnauthorized:false`。**auth 命中時本檔是唯一來源**：Phase 1.5 照本範本產，不照一般命名規則另產 `token_endpoints`，函式名以本檔為準（store 依賴） |
 | `app/api/index.ts` | §3a | feature-to-api Phase 1.5 | re-export（已存在則合併） |
 | `server/api/v1/auth/*`（`path_prefix` 去掉開頭的 `/api` 再對應到資料夾；`/api/v1` → `server/api/v1/`） | §3a（login 在 phase-1-mock-api「API 端點範例」） | feature-to-api Phase 1 | login／refresh／logout／me 四個 mock 端點，auth 命中時一定要生（store 的 `login()` 必打 me、換發必打 refresh），不看 spec 有沒有寫 |
-| `server/mock/data/revoked-tokens.ts` | §3a | feature-to-api Phase 1 | refresh token 解析與登出作廢（每帳號一個登出時刻）；auth 命中時一定要生（refresh／logout 都 import 它） |
+| `server/mock/data/revoked-tokens.ts` | §3a | feature-to-api Phase 1 | refresh token 解析與作廢（登出、改密碼、重設密碼、停用帳號共用；每帳號一個作廢時刻）；auth 命中時一定要生（refresh／logout 都 import 它） |
 | `nuxt.config.ts` 追加 | §3a | feature-to-api | auth 路徑設定（編輯，非新檔） |
 | `app/middleware/auth.global.ts` | §3b → feature-to-ui `phase-2-skeleton.md` | feature-to-ui | 全域守門（白名單 + never-nav-current） |
 | `app/pages/login.vue` | §3b → feature-to-ui `page-builder.md` | feature-to-ui | 登入頁（**不得發 authed fetch**） |
@@ -161,7 +161,8 @@ export const useAuthStore = defineStore(
     // 1) 本分頁 single-flight（refreshing promise）：同時多個 401 共用同一次換發
     // 2) 跨分頁 navigator.locks：整個 origin 同一時刻只有一個分頁換發（分頁同時甦醒的併發風暴）
     // 3) 搶到鎖先重讀 cookie：別的分頁已 rotate → 直接沿用不打 API
-    //    ——關鍵在防後端 reuse detection：拿舊 refresh token 過寬限期再換會撤銷整個 token family
+    //    ——真後端可能做 rotation＋reuse detection（拿已換發過的舊 refresh token 再換，會撤銷整個 token family），
+    //    前端照這個最嚴格的情況防護；本範本的 mock 換發時不作廢舊 token（見 refresh.post.ts 註解）
     let refreshing: Promise<boolean> | null = null
     // 登出防殭屍：clearAuth 遞增 epoch，飛行中的 refresh 回來 epoch 對不上就丟棄結果，
     // 否則「登出瞬間背景 refresh 慢半拍成功」會把新 token 寫回已登出的 state
@@ -368,7 +369,9 @@ import { refreshSchema } from '../../../validation/auth' // 範本見 phase-1-mo
 export default defineEventHandler(async (event: H3Event): Promise<RefreshResponse> => {
   const parsed = await readValidatedBody(event, refreshSchema.safeParse)
   const oldToken = parsed.success ? parsed.data.refreshToken : undefined
-  // 已登出或已過期的 refresh token 一律拒絕（換發不讓舊 token 失效：同時兩個換發請求時，後到的會被踢出登入）
+  // 已作廢（登出、改密碼、重設密碼、停用帳號）或已過期的 refresh token 一律拒絕
+  // mock 換發時不作廢舊 token：mock 沒有寬限期，作廢的話同時兩個換發請求時，後到的會被踢出登入
+  // （真後端可能做 rotation＋reuse detection，前端 store 的三層併發防護已照那個情況寫）
   const info = oldToken ? parseMockRefreshToken(oldToken) : undefined
   const user = mockUsers.find(u => u.accountId === info?.accountId && !u.deletedAt)
   if (!user)
@@ -385,27 +388,27 @@ export default defineEventHandler(async (event: H3Event): Promise<RefreshRespons
 ```
 
 ```ts
-// server/mock/data/revoked-tokens.ts —— 登出後作廢 refresh token（mock 單一實例，重啟就清空）
+// server/mock/data/revoked-tokens.ts —— 作廢 refresh token：登出、改密碼、重設密碼、停用帳號共用（mock 單一實例，重啟就清空）
 // mock 登入發的 refresh token 形如 `mock-refresh-${accountId}-${timestamp}`（見 phase-1-mock-api.md 登入範例）
-// 每個帳號只記一個「登出時刻」，該時刻以前發的 refresh token 全部作廢：筆數最多等於帳號數，不必設上限或清理
+// 每個帳號只記一個「作廢時刻」，該時刻以前發的 refresh token 全部作廢：筆數最多等於帳號數，不必設上限或清理
 const MOCK_REFRESH_RE = /^mock-refresh-(.+)-(\d+)$/
 export const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000 // login／refresh 回應的 refreshExpiresAt 也用這個值
-const loggedOutAt = new Map<string, number>() // accountId → 登出時刻
+const revokedAt = new Map<string, number>() // accountId → 作廢時刻
 
-// 格式不符、發行時間在未來、已過期、或登出前發的 → undefined
+// 格式不符、發行時間在未來、已過期、或作廢時刻以前發的 → undefined
 export function parseMockRefreshToken(token: string): { accountId: string, issuedAt: number } | undefined {
   const match = token.match(MOCK_REFRESH_RE)
   const issuedAt = Number(match?.[2])
   const now = Date.now()
   if (!match?.[1] || !Number.isFinite(issuedAt) || issuedAt > now || now - issuedAt >= REFRESH_TTL_MS)
     return undefined
-  if (issuedAt <= (loggedOutAt.get(match[1]) ?? -1))
+  if (issuedAt <= (revokedAt.get(match[1]) ?? -1))
     return undefined
   return { accountId: match[1], issuedAt }
 }
 
 export function revokeRefreshTokens(accountId: string): void {
-  loggedOutAt.set(accountId, Date.now())
+  revokedAt.set(accountId, Date.now())
 }
 ```
 
@@ -420,12 +423,30 @@ import { refreshSchema } from '../../../validation/auth'
 export default defineEventHandler(async (event: H3Event) => {
   const parsed = await readValidatedBody(event, refreshSchema.safeParse)
   const info = parsed.success ? parseMockRefreshToken(parsed.data.refreshToken) : undefined
-  // 只對有效 token 的帳號記登出時刻：亂寫的字串不會寫入任何東西
+  // 只對有效 token 的帳號記作廢時刻：亂寫的字串不會寫入任何東西
   if (info && mockUsers.some(u => u.accountId === info.accountId))
     revokeRefreshTokens(info.accountId)
   setResponseStatus(event, 204)
 })
 ```
+
+**憑證變更要作廢既有 token**（`server-security.md` 第 9 條；spec 有改密碼、重設密碼、停用帳號的端點時適用）：
+
+```ts
+// 示意片段（不是完整 handler；target 是 handler 內從 mockUsers 查到的那筆，欄位名照 spec）
+// body 是 readValidatedBody 驗過的資料；寫入前的檢查（自己改密碼先比對舊密碼、權限判斷）照 spec 做，這裡省略
+// 改密碼／重設密碼的 handler：寫入新密碼後，作廢「被改密碼的那個帳號」既有的 refresh token
+// target 是被改的帳號，不是操作者——管理者重設別人的密碼時兩者不同
+target.password = body.newPassword
+revokeRefreshTokens(target.accountId) // 檔頭要 import { revokeRefreshTokens }，來源 server/mock/data/revoked-tokens
+```
+
+- **改密碼、重設密碼**：handler 一定要呼叫 `revokeRefreshTokens`。漏了的話，舊 refresh token 在 `REFRESH_TTL_MS`（7 天）內還能一直換發新的 access token，使用者以為改完密碼就安全了。
+- **停用帳號**：停用的 handler 也呼叫 `revokeRefreshTokens`。本範本的停用就是軟刪除帳號（對 `mockUsers` 那筆寫入 `deletedAt`），所以刪除帳號的 handler 也算；一般資源的軟刪除不算。登入端點（phase-1-mock-api.md 登入範例）、`refresh.post.ts`、`getMockCurrentUser`（rbac-scaffold.md §3a）三處都用 `!u.deletedAt` 過濾，停用當下登入、換發與受保護端點就回 401；但只靠這個過濾，帳號之後重新啟用時，停用前發的 refresh token 會跟著復活。專案改用其他停用欄位（例如 `isActive`）時，這三處的過濾都要改成檢查該欄位。
+- **舊 access token 的殘留時間**：真後端最長殘留一個 access token 存活期（本範本 `expiresAt` 是 15 分鐘）。mock 的 access token 不驗期限，舊 access token 在 mock 重啟前都有效，所以 mock 上只驗得到 refresh 這一段。
+- **自己改自己的密碼**：自己的 refresh token 也一起作廢。前端在改密碼成功後呼叫 `await forceLogout(useNuxtApp())`（`~/utils/force-logout`，§3a），請使用者用新密碼重新登入。`forceLogout` 先同步清掉本地登入狀態再導回登入頁，而且並發只導一次；不要用 `logout()`：它要等登出請求回來才清狀態，這段期間別的請求收到 401 會自己再導一次頁（§4 的重複導向錯誤）。server 已在改密碼時作廢 refresh token，不必再打登出端點。`.flow.md` 或 API 合約另有規定時（例如改完留在原頁、改密碼回應帶新的 token pair）以 `.flow.md` 與合約為準：這時不登出，改用回應的新 token 更新 store。
+- **作廢後不要在同一個 handler 發新 token**：作廢時刻與 token 發行時間都取 `Date.now()`，同一毫秒發的新 token 也會被當成已作廢。本範本的做法是改完密碼重新登入，不在改密碼回應裡發 token。
+- **驗法**：登入拿到 refresh token → 打改密碼（或重設密碼）端點 → 用舊 refresh token 打 refresh 端點 → 預期 401；再用新密碼登入 → 新 refresh token 換發成功。自動化測試連續打這幾步時，改密碼與重新登入之間至少隔 1 毫秒：登入落在作廢的同一毫秒，新 token 也會被拒。
 
 ```ts
 // nuxt.config.ts 追加（apiBase／apiEnvelope 模板已有，不要重複寫；以下值依 route-map.auth）
@@ -445,6 +466,7 @@ runtimeConfig: {
 
 - **`app/middleware/auth.global.ts`** → 範本見 feature-to-ui `references/phase-2-skeleton.md`「Auth gate / middleware 範本」段。
 - **`app/pages/login.vue`** → 範本見 feature-to-ui `references/page-builder.md`「登入表單（含 Auth Store）」段（**唯一** login 範本，勿另建）。
+- **改自己密碼的頁面**（spec 有才做）→ 成功後的前端行為見 §3a「憑證變更要作廢既有 token」的「自己改自己的密碼」一條。
 
 ---
 
@@ -610,7 +632,9 @@ routeRules: {
 - [ ] persist cookie 已設 `maxAge` 且 ≥ 後端 refresh token 存活期（不設＝session cookie → 閒置被登出）
 - [ ] `refresh()` 有跨分頁鎖（`navigator.locks`）且搶到鎖後先重讀 cookie 再決定是否打 API（§3a 三層併發防護）
 - [ ] 登出後飛行中 refresh 的結果會被丟棄（`sessionEpoch` guard，§3a）
-- [ ] mock refresh 拒絕登出前發的、已過期的、發行時間在未來的 refresh token；mock logout 只對有效 token 的帳號記登出時刻（`revoked-tokens.ts`，§3a）
+- [ ] mock refresh 拒絕作廢時刻以前發的、已過期的、發行時間在未來的 refresh token；mock logout 只對有效 token 的帳號記作廢時刻（`revoked-tokens.ts`，§3a）
+- [ ] 憑證變更後作廢既有 token：改密碼、重設密碼、停用帳號的 handler 有呼叫 `revokeRefreshTokens(被改帳號的 accountId)`，改完用舊 refresh token 換發回 401；停用帳號後登入、換發與受保護端點回 401（§3a「憑證變更要作廢既有 token」；spec 沒有這類端點就略過）
+- [ ] 有「改自己密碼」的頁面時：成功後前端呼叫 `forceLogout(useNuxtApp())` 清狀態並導回登入頁，不讓使用者帶著已作廢的憑證繼續操作（§3a「憑證變更要作廢既有 token」；`.flow.md` 或合約另有規定時以它們為準。照預設行為（登出）做時，E2E 驗得到「改密碼成功後回到登入頁、登入狀態已清除」；mock 的 access token 不驗期限，所以「沒登出時舊憑證稍後才失效」這個後果 E2E 驗不到，是不是走 `forceLogout` 這個出口要讀程式碼確認）
 - [ ] 專案有 SSE/WebSocket 時：refresh 成功後長連線以新 token 重建、連線前驗 exp（近）過期先 refresh——見 realtime skill 鐵律 4、5
 
 ---

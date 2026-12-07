@@ -20,6 +20,7 @@ mock 端點一律適用——實際專案會把 mock 演化成 production server
 | 6 | 回應整筆吐出或黑名單刪欄位 | 白名單挑欄位出去；密碼雜湊、token、審核理由、內部備註不進任何回應；公開／匿名端點只回已發布狀態資料的公開層欄位 |
 | 7 | 密鑰寫死、dev 預設值成為 production fallback | secret 一律走 env（runtimeConfig）；production 啟動守衛擋 dev 預設值（範本見 auth-scaffold） |
 | 8 | 錯誤訊息洩漏內部細節或資料存在性 | `message` 與 `statusMessage` 都用固定訊息，不帶 stack／DB 原文（使用者文案放 `message`，見 `.claude/skills/feature-to-api/references/openapi-conventions.md` §4）；歸屬檢查失敗回 404，不讓外人探測資源存在 |
+| 9 | 改密碼、重設密碼、停用帳號（含軟刪除帳號）後，該帳號既有的 token 仍可使用 | 改密碼、重設密碼、停用帳號寫入後作廢該帳號既有的 refresh token；登入、換發、身分反查三處都拒絕已停用帳號。舊 access token 最長殘留一個存活期（mock 的 access token 不驗期限，這一段只在真後端成立；範本見 `.claude/skills/feature-to-api/references/auth-scaffold.md` §3a「憑證變更要作廢既有 token」） |
 
 ## 一行示例（最常踩的三條）
 
@@ -44,6 +45,7 @@ const authorId = requireAuth(event).accountId
 
 產生範本與 production 基礎設施（env 守衛／限流／安全標頭）住 `.claude/skills/feature-to-api/references/`；
 審查查法住 `.claude/skills/sdd-review/references/checks.md` §3。
+第 9 條另有兩個消費點：`/feature-to-api` Phase 1 步驟 6.6 安全自查（產完端點時，增量模式同樣要跑）、auth-scaffold.md §5 收尾 checklist（`/feature-to-ui` 收尾時）。
 本檔在 subagent 內不會自動注入——skill 產 server 端點前須明文指讀本檔。
 兜底防線：PostToolUse hook（`.claude/hooks/server-security-guard.mjs`）對主對話與所有 subagent 生效——
 編輯 `server/**/*.ts` 時注入本檔摘要（摘要與上表同步維護），並對 `server/api/**` 機械偵測規則 1、3 的可 grep 違規。

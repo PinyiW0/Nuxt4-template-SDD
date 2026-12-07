@@ -1,5 +1,5 @@
 // server 安全防線（PostToolUse hook）
-// 政策：編輯 server/**/*.ts 時（1）首次注入 server-security 8 條摘要到 context；
+// 政策：編輯 server/**/*.ts 時（1）首次注入 server-security 9 條摘要到 context；
 // （2）對 server/api/** handler 檔機械偵測高信心違規（規則 1 巢狀 IDOR、規則 3 mass
 // assignment），命中 exit 2 由 stderr 回饋模型修正——PostToolUse 不擋寫入，回饋即防線。
 // 誤報豁免通道：經使用者確認後寫 .claude/tmp/server-security-allow.json
@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { candidateRoots, realpathLoose, sessionProjectRoot } from './target-root.mjs'
 
-// 摘要與 .claude/rules/server-security.md 的 8 條表格同步；改表格時須同步本陣列
+// 摘要與 .claude/rules/server-security.md 的 9 條表格同步；改表格時須同步本陣列
 const RULE_SUMMARY = [
   '1 巢狀端點查詢必含全部父層 path 參數（防跨租戶 IDOR）',
   '2 同目錄兄弟 handler 的 scope 過濾逐字等價（動手前先讀兄弟檔）',
@@ -24,6 +24,7 @@ const RULE_SUMMARY = [
   '6 回應白名單挑欄位；密碼雜湊／token／內部備註不進回應；公開端點只回已發布資料的公開層',
   '7 secret 一律走 env（runtimeConfig），production 啟動守衛擋 dev 預設值',
   '8 錯誤訊息用固定文案不帶 stack／DB 原文；歸屬檢查失敗回 404 不洩漏存在性',
+  '9 改密碼／重設密碼／停用帳號（含軟刪除帳號）寫入後作廢該帳號既有的 refresh token；登入、換發、身分反查三處拒絕已停用帳號',
 ]
 
 function escapeRegex(s) {
@@ -89,7 +90,7 @@ function main() {
     process.exit(2)
   }
 
-  // 首次觸碰某檔時注入 8 條摘要（每 session 每檔一次，控噪音）
+  // 首次觸碰某檔時注入 9 條摘要（每 session 每檔一次，控噪音）
   // 記錄 key 用 session 目錄到實體路徑的相對路徑：不同 worktree 的同名檔各算一次，同一檔經別名進來不重複
   if (markFirstTouch(projectDir, input?.session_id, relative(projectDir, realPath))) {
     process.stdout.write(JSON.stringify({

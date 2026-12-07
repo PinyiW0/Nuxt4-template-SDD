@@ -90,7 +90,7 @@ Phase 0 開始前先判斷：
 - **[rbac-scaffold.md](references/rbac-scaffold.md)** - 條件式角色守門（偵測到角色分層才套用；`auth-context.ts` 的 `requireAuth`／`requireRole`／`requireOwnership` 範本在此）
 - **[rules.md](references/rules.md)** - Server API 類型規範
 - **paths 規則要主動讀** ⭐——本 skill 跑在 fork context（空白對話分身），paths 規則不會自動注入：
-  - `.claude/rules/server-security.md`：Phase 1 產端點前必讀（巢狀過濾／禁 spread body／輸入驗證／投影分級）
+  - `.claude/rules/server-security.md`：Phase 1 產端點前必讀（巢狀過濾／禁 spread body／輸入驗證／投影分級／憑證變更作廢 token）
   - `.claude/rules/frontend-security.md`、`.claude/rules/framework-skills.md`：auth 命中、寫 `app/stores`／`app/composables`／`nuxt.config.ts` 前必讀
   - 每個 Phase 結束前跑 `npm run eslint` + `npm run typelint`（`.claude/rules/code-quality.md`）
 - **[invariants.md](references/invariants.md)** - Business Invariant Constants 規範（UI / spec 共用的 typed 文字常數，強建議）
