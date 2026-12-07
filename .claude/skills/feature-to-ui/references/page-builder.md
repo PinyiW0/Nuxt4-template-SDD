@@ -222,6 +222,8 @@ const { data: site, status, error, refresh } = getSite(() => route.params.id as 
 
 ## 表單範本
 
+> **改自己密碼的表單**（auth 專案、spec 有這個功能時）：送出成功後呼叫 `await forceLogout(useNuxtApp())`（`~/utils/force-logout`），不要只顯示成功提示就留在原頁——server 已作廢這個帳號的 refresh token。`.flow.md` 或 API 合約另有規定（留在原頁、回應帶新 token）時以它們為準。完整說明見 feature-to-api `references/auth-scaffold.md` §3a「憑證變更要作廢既有 token」。
+
 ### 登入表單（含 Auth Store）
 
 > 這是 **auth 專案唯一的 login 範本**（auth scaffold 的 UI 層由此處提供，見 feature-to-api `references/auth-scaffold.md` §3b）。

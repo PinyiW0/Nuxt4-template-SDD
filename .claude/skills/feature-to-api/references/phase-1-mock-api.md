@@ -56,8 +56,9 @@ Phase 1 開始前，先檢查 `spec/report/sync-report.md` 是否存在：
 4. **新增的端點** → 建立新的 `server/api/**/*.ts` + 對應 mock data
    - sync-report 標「新增 auth 守門」或「新增角色守門」時，先補齊缺的 scaffold 再做這一步，依「缺哪個」判斷，不看檔案在不在：沒有 `server/mock/auth-context.ts`（或缺 `requireAuth`）→ 照 [auth-scaffold.md](auth-scaffold.md) §3、§4b 補生 auth-context、種子、`00.security-guard.ts`、`rate-limit.ts`、auth mock 端點；有角色守門但 auth-context 缺 `requireRole`／`requireOwnership` 或種子沒有 `roles` → 照 [rbac-scaffold.md](rbac-scaffold.md) §3a 補上
    - 有 auth 的專案，既有 `server/plugins/00.security-guard.ts` 沒有 `MOCK_AUTH` 那段 → 照 auth-scaffold.md §4b① 補上（舊版範本沒有這段）
+   - 有 auth 的專案，新增或修改的端點要呼叫 `revokeRefreshTokens`（步驟 6.6），但沒有 `server/mock/data/revoked-tokens.ts` → 照 auth-scaffold.md §3a 補生這個檔，並把既有的 refresh／logout mock 端點對齊 §3a 範本（改用 `parseMockRefreshToken`）；只補檔不對齊，舊 refresh token 照樣換發成功
 5. **修改的端點** → 讀取現有端點原始碼 → 根據型別變更調整回傳結構和 mock 資料
-   - 第 4、5 步的端點一樣要套用下方全量模式步驟 6 的登入守門與角色守門（讀 `route-map.yaml` 最新的 `auth`／`rbac`，含 Sync 步驟 7.7 新增的規則）
+   - 第 4、5 步的端點一樣要跑下方全量模式步驟 6.6 的安全自查，並套用步驟 6 的登入守門與角色守門（讀 `route-map.yaml` 最新的 `auth`／`rbac`，含 Sync 步驟 7.7 新增的規則）
 6. **刪除項目** → **不執行刪除**，列在回報清單提醒使用者手動處理
 7. **掃描影響擴散** → 修改型別後，掃描所有 import 該型別的端點檔案，若回傳結構受影響則補入修改清單
 8. **回報增量變更清單後結束**（分身等不到回覆；使用者要調整就改檔，再執行下一步）
@@ -151,6 +152,7 @@ Phase 1 增量更新完成
    - □ grep 產出：無 `...body` 或 `Object.assign` 流入寫入語句（mock push／欄位更新）
    - □ 每個回應是白名單挑欄位；`password`／token／內部備註類欄位不在任何回應
    - □ 操作者身分取自 auth context／簽名憑證，無任何 handler 拿 body/query 的 id 當身分
+   - □ route-map 有 `auth`，且有改密碼／重設密碼／停用帳號（含軟刪除帳號）端點時：handler 寫入後呼叫 `revokeRefreshTokens(被改帳號的 accountId)`（[auth-scaffold.md](auth-scaffold.md) §3a「憑證變更要作廢既有 token」）；停用欄位不是 `deletedAt` 時，login／refresh／`getMockCurrentUser` 三處的過濾已改成檢查該欄位
    > wedding-host 實戰：DELETE 漏父層過濾（IDOR）、`{ weddingId, ...body }` 被覆蓋（跨租戶寫入）、數字欄 NaN／溢位進資料層——全是這張清單能擋下的。
 7. **回報產出清單後結束**（不自動進 Phase 1.5）
 
